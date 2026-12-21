@@ -16,9 +16,14 @@ public sealed class CursorCloudAgentsOpenApiHttpClient : ICursorCloudAgentsOpenA
 {
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
-    private readonly string _cacheKey = $"{nameof(CursorCloudAgentsOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(CursorCloudAgentsOpenApiHttpClient) + ":";
+    private readonly string _cacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
-    private const string _prodBaseUrl = "https://api.cursor.com/";
+    private static readonly Uri _prodBaseAddress = new("https://api.cursor.com/");
 
     public CursorCloudAgentsOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -28,16 +33,20 @@ public sealed class CursorCloudAgentsOpenApiHttpClient : ICursorCloudAgentsOpenA
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_cacheKey, (config: _config, baseUrl: _config["CloudAgents:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_cacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Cursor:ApiKey");
-            string authHeaderName = state.config["CloudAgents:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["CloudAgents:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["CloudAgents:ClientBaseUrl"];
+            if (baseUrl is not null && (!baseUrl.EndsWith('/') || baseUrl.EndsWith("//", StringComparison.Ordinal)))
+                baseUrl = string.Concat(baseUrl.AsSpan().TrimEnd('/'), "/");
+
+            var apiKey = config.GetStringStrict("Cursor:ApiKey");
+            string authHeaderName = config["CloudAgents:AuthHeaderName"] ?? "Authorization";
+            string? template = config["CloudAgents:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl.TrimEnd('/') + '/'),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
