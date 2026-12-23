@@ -8,6 +8,7 @@ using Soenneker.Dtos.HttpClientOptions;
 using Soenneker.Extensions.Configuration;
 using Soenneker.Cursor.CloudAgents.HttpClients.Abstract;
 using Soenneker.Utils.HttpClientCache.Abstract;
+using Soenneker.Utils.HttpClientCache;
 
 namespace Soenneker.Cursor.CloudAgents.HttpClients;
 
@@ -16,7 +17,7 @@ public sealed class CursorCloudAgentsOpenApiHttpClient : ICursorCloudAgentsOpenA
 {
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
-    private readonly string _cacheKey = CreateCacheKey();
+    private readonly string _cacheKey = HttpClientCacheKey.Create();
 
     private static readonly Uri _prodBaseAddress = new("https://api.cursor.com/");
 
@@ -48,13 +49,6 @@ public sealed class CursorCloudAgentsOpenApiHttpClient : ICursorCloudAgentsOpenA
                 }
             };
         }, cancellationToken);
-    }
-
-    private static string CreateCacheKey()
-    {
-        Span<byte> bytes = stackalloc byte[16];
-        Guid.NewGuid().TryWriteBytes(bytes);
-        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
     public void Dispose()
